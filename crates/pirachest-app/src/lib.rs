@@ -4,10 +4,12 @@
 //! thin egui layers over `pirachest-core`; anything upstream has that is not ported is
 //! shown as such instead of being faked.
 
+pub mod artwork_mgr;
 pub mod pages;
 pub mod style;
 pub mod widgets;
 
+use artwork_mgr::ArtworkManager;
 use eframe::egui;
 use pirachest_core::config::Paths;
 use pirachest_core::continue_store::ContinueStore;
@@ -17,10 +19,12 @@ use pirachest_core::music::{MusicLibrary, Player, Track};
 use pirachest_core::sailseek;
 use pirachest_core::settings::SettingsStore;
 use pirachest_core::theme::{self, ResolvedTheme, ThemePreset};
+use pages::command_palette::CommandPalette;
 use pages::downloads::DownloadsPage;
 use pages::minerva::MinervaPage;
 use pages::music::MusicPage;
 use pages::onboarding::OnboardingWizard;
+use pages::pc_games::PcGamesPage;
 use pages::sailseek::SailseekPage;
 use pages::settings::SettingsPage;
 use std::sync::Arc;
@@ -29,11 +33,6 @@ use std::time::{Duration, Instant};
 /// i18n lookup that falls back to the key itself, like upstream `tr(key)`.
 pub(crate) fn t(lang: &str, key: &str) -> String {
     pirachest_core::i18n::tr(lang, key)
-}
-
-/// i18n lookup with an English default used when a key is missing from the language files.
-pub(crate) fn t_or(lang: &str, key: &str, default: &str) -> String {
-    pirachest_core::i18n::tr_or(lang, key, default)
 }
 
 /// Formatting i18n lookup (`tr(key, **kwargs)`).
@@ -140,12 +139,17 @@ pub struct App {
     pub(crate) player: Player,
     pub(crate) continue_store: ContinueStore,
     pub(crate) banner: Option<egui::TextureHandle>,
+    pub(crate) artwork: ArtworkManager,
     pub(crate) sailseek_ui: SailseekPage,
     pub(crate) minerva: MinervaPage,
+    pub(crate) pc_games: PcGamesPage,
     pub(crate) music_ui: MusicPage,
     pub(crate) downloads_ui: DownloadsPage,
     pub(crate) settings_ui: SettingsPage,
     pub(crate) onboarding: OnboardingWizard,
+    pub(crate) palette: CommandPalette,
+    pub(crate) sidebar_open: bool,
+    pub(crate) cached_total_roms: i64,
     pub(crate) toast: Option<Toast>,
     pub(crate) settings_dirty: bool,
     pub(crate) last_change: Instant,
@@ -177,6 +181,7 @@ impl App {
         let ui_scale = store.settings.ui_scale;
         let mut app = App {
             banner: load_banner(ctx),
+            artwork: ArtworkManager::new(&paths),
             settings_ui: SettingsPage::new(&store.settings),
             store,
             paths,
@@ -194,9 +199,13 @@ impl App {
             continue_store,
             sailseek_ui,
             minerva: MinervaPage::default(),
+            pc_games: PcGamesPage::default(),
             music_ui: MusicPage::default(),
             downloads_ui: DownloadsPage::default(),
             onboarding: OnboardingWizard::default(),
+            palette: CommandPalette::default(),
+            sidebar_open: true,
+            cached_total_roms: 0,
             toast: None,
             settings_dirty: false,
             last_change: Instant::now(),
@@ -213,6 +222,7 @@ impl App {
         };
         app.page = if start_allowed { start } else { Page::Home };
         app.reopen_db();
+        app.cached_total_roms = app.db.as_ref().map(|d| d.total_roms()).unwrap_or(0);
         if !app.store.settings.onboarding_completed {
             app.open_onboarding();
         }
@@ -401,25 +411,29 @@ impl App {
         let text_color = style::fill(theme, "dialog_body_text");
         let text = toast.text.clone();
         egui::Area::new(egui::Id::unique("pirachest_toast"))
-            .anchor(egui::Align2::RIGHT_BOTTOM, [-18.0, -18.0])
+            .anchor(egui::Align2::RIGHT_TOP, [-18.0, 56.0])
             .order(egui::Order::Foreground)
-            .interactable(false)
+            .interactable(true)
             .show(ctx, |ui| {
-                egui::Frame::new()
+                let resp = egui::Frame::new()
                     .fill(bg)
                     .stroke(egui::Stroke::new(1.0, border))
                     .corner_radius(10)
-                    .inner_margin(egui::Margin::symmetric(14, 10))
+                    .inner_margin(egui::Margin::symmetric(14, 9))
                     .show(ui, |ui| {
-                        ui.set_max_width(420.0);
+                        ui.set_max_width(400.0);
                         ui.horizontal(|ui| {
-                            let (rect, _) = ui.allocate_exact_size(egui::vec2(6.0, 18.0), egui::Sense::hover());
+                            let (rect, _) = ui.allocate_exact_size(egui::vec2(5.0, 18.0), egui::Sense::hover());
                             ui.painter().rect_filled(rect, egui::CornerRadius::same(3), color);
                             ui.add(egui::Label::new(egui::RichText::new(text).size(13.0).color(text_color)).wrap());
                         });
-                    });
+                    })
+                    .response;
+                if ui.interact(resp.rect, ui.scope_id().with("toast_dismiss"), egui::Sense::click()).clicked() {
+                    self.toast = None;
+                }
             });
-        ctx.request_repaint_after(Duration::from_millis(250));
+        ctx.request_repaint_after(Duration::from_millis(120));
     }
 }
 
@@ -471,10 +485,92 @@ impl App {
             ctx.set_zoom_factor(self.applied_ui_scale as f32 / 100.0);
         }
 
-        // Background Minerva sync.
-        self.poll_sync();
+        // Global Ctrl+K Command Palette shortcut
+        if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::K)) {
+            self.toggle_command_palette();
+        }
 
-        self.sidebar(root);
+        // Background Minerva sync + PC Games feed + Artwork uploads
+        self.poll_sync();
+        self.poll_repacks(ctx);
+        if self.artwork.poll(ctx) || self.artwork.has_inflight() {
+            ctx.request_repaint_after(Duration::from_millis(80));
+        }
+
+        // Keep cached_total_roms synced cleanly without running COUNT(*) every frame
+        if let Some(db) = self.db.as_ref() {
+            if self.cached_total_roms == 0 && !self.minerva.results.is_empty() {
+                self.cached_total_roms = db.total_roms();
+            }
+        }
+
+        // Sleek integrated top header bar (matching original PiraChest)
+        {
+            let theme = self.theme.clone();
+            let text = style::fill(&theme, "primary_text");
+            let muted = style::fill(&theme, "muted");
+            let accent = style::c32(theme.rgba("accent"));
+            egui::Panel::top("pirachest_topbar")
+                .exact_size(44.0)
+                .frame(
+                    egui::Frame::new()
+                        .fill(style::fill(&theme, "nav_bg"))
+                        .inner_margin(egui::Margin::symmetric(12, 6))
+                        .stroke(egui::Stroke::new(
+                            1.0,
+                            egui::Color32::from_rgba_unmultiplied(text.r(), text.g(), text.b(), 16),
+                        )),
+                )
+                .show(root, |ui| {
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add(egui::Button::new(egui::RichText::new("≡").size(18.0).color(text)).frame(false))
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text("Toggle sidebar")
+                            .clicked()
+                        {
+                            self.sidebar_open = !self.sidebar_open;
+                        }
+                        ui.add_space(4.0);
+                        ui.label(
+                            egui::RichText::new("PiraChest")
+                                .size(16.0)
+                                .strong()
+                                .color(accent),
+                        );
+                        ui.add_space(8.0);
+                        if ui.add(widgets::secondary_button(&theme, "GitHub")).clicked() {
+                            pages::pc_games::open_external_url("https://github.com/laghab/PiraChest");
+                        }
+                        if ui.add(widgets::secondary_button(&theme, "Upstream")).clicked() {
+                            pages::pc_games::open_external_url("https://github.com/TheJustRun/PiraChest");
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let pal_btn = egui::Button::new(
+                                egui::RichText::new("Search   Ctrl+K").size(12.0).color(muted),
+                            )
+                            .fill(style::fill(&theme, "card_bg"))
+                            .stroke(egui::Stroke::new(
+                                1.0,
+                                egui::Color32::from_rgba_unmultiplied(text.r(), text.g(), text.b(), 22),
+                            ))
+                            .corner_radius(8)
+                            .min_size(egui::vec2(168.0, 26.0));
+                            if ui
+                                .add(pal_btn)
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .clicked()
+                            {
+                                self.toggle_command_palette();
+                            }
+                        });
+                    });
+                });
+        }
+
+        if self.sidebar_open {
+            self.sidebar(root);
+        }
 
         egui::CentralPanel::default()
             .frame(style::central_frame(&self.theme))
@@ -485,12 +581,13 @@ impl App {
                     Page::Minerva => self.ui_minerva(ui),
                     Page::Music => self.ui_music(ui),
                     Page::Downloads => self.ui_downloads(ui),
-                    Page::Home | Page::Sailseek | Page::Settings | Page::About => {
+                    Page::Home | Page::PcGames | Page::Sailseek | Page::Settings | Page::About => {
                         egui::ScrollArea::vertical()
                             .id_salt(("pirachest_scroll", page.key()))
                             .auto_shrink([false, false])
                             .show(ui, |ui| match page {
                                 Page::Home => self.ui_home(ui),
+                                Page::PcGames => self.ui_pc_games(ui),
                                 Page::Sailseek => self.ui_sailseek(ui),
                                 Page::Settings => self.ui_settings(ui),
                                 Page::About => self.ui_about(ui),
@@ -506,6 +603,7 @@ impl App {
                 }
             });
 
+        self.ui_command_palette(ctx);
         self.ui_onboarding_overlay(ctx);
         self.show_toast(ctx);
 
@@ -597,7 +695,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::env::set_var("PIRACHEST_DATA_DIR", &dir);
         let ctx = egui::Context::default();
-        let app = App::new_with_ctx(&ctx);
+        let mut app = App::new_with_ctx(&ctx);
+        app.pc_games.initialized = true;
         (ctx, app, dir)
     }
 
@@ -728,6 +827,13 @@ mod tests {
         assert_eq!(app.store.settings.theme_mode, "Light");
         assert!(app.store.settings.minerva_enabled);
         assert!(app.store.settings.music_enabled);
+        // Command palette renders cleanly over Home & PC Games
+        app.onboarding.active = false;
+        app.toggle_command_palette();
+        app.palette.query = "min".into();
+        frame(&ctx, &mut app);
+        assert!(app.palette.open);
+        app.palette.open = false;
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

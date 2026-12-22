@@ -4,7 +4,9 @@
 //! modules (`src/core/*` in v1.1.3-stable-chads) wherever practical.
 
 pub mod about;
+pub mod artwork;
 pub mod backup;
+pub mod command;
 pub mod config;
 pub mod continue_store;
 pub mod downloads;
@@ -12,6 +14,7 @@ pub mod i18n;
 pub mod minerva;
 pub mod models;
 pub mod music;
+pub mod repacks;
 pub mod sailseek;
 pub mod settings;
 pub mod theme;

@@ -22,6 +22,7 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 zip = { version = "2", default-features = false, features = ["deflate"] }
 lofty = "0.22"
 rodio = "0.20"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "ico"] }
 
 [profile.dev]
 opt-level = 0

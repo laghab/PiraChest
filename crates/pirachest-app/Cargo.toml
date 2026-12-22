@@ -16,4 +16,5 @@ serde_json.workspace = true
 eframe = "0.38"
 egui = "0.38"
 rfd = "0.18"
-image = { version = "0.25", default-features = false, features = ["png", "ico", "jpeg"] }
+image.workspace = true
+reqwest.workspace = true

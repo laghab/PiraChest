@@ -295,6 +295,45 @@ impl App {
 
         self.minerva_refresh();
 
+        // Quick-filter console chips for one-click browsing across popular systems
+        if !self.minerva.consoles.is_empty() {
+            const QUICK_CONSOLES: &[(&str, &str)] = &[
+                ("NES", "Nintendo Entertainment System"),
+                ("SNES", "Super Nintendo Entertainment System"),
+                ("N64", "Nintendo 64"),
+                ("GBA", "Game Boy Advance"),
+                ("NDS", "Nintendo DS"),
+                ("PS1", "PlayStation"),
+                ("PS2", "PlayStation 2"),
+                ("PSP", "PlayStation Portable"),
+            ];
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                if widgets::chip(ui, &theme, "All", self.minerva.console.is_none()).clicked() {
+                    self.minerva.console = None;
+                    self.minerva.page = 0;
+                    self.minerva.last_query_key.clear();
+                }
+                for (short, full) in QUICK_CONSOLES {
+                    if let Some(matched) = self
+                        .minerva
+                        .consoles
+                        .iter()
+                        .find(|c| c.eq_ignore_ascii_case(full))
+                        .cloned()
+                    {
+                        let active = self.minerva.console.as_deref() == Some(matched.as_str());
+                        if widgets::chip(ui, &theme, short, active).clicked() {
+                            self.minerva.console = Some(matched);
+                            self.minerva.page = 0;
+                            self.minerva.last_query_key.clear();
+                        }
+                    }
+                }
+            });
+            ui.add_space(6.0);
+        }
+
         // Table header.
         ui.horizontal(|ui| {
             ui.label(
@@ -657,6 +696,7 @@ impl App {
             self.minerva.syncing = None;
             self.minerva.sync_started = None;
             self.reopen_db();
+            self.cached_total_roms = self.db.as_ref().map(|d| d.total_roms()).unwrap_or(0);
             self.minerva.last_query_key.clear();
             self.minerva_refresh();
         }
