@@ -201,9 +201,22 @@ impl App {
 
     fn settings_tab_general(&mut self, ui: &mut Ui, theme: &ResolvedTheme, lang: &str, text: Color32, muted: Color32) -> bool {
         let mut changed = false;
+        let mut launch_wizard = false;
         let s = &mut self.store.settings;
 
         card(ui, theme, &t(lang, "settings.group_general"), |ui| {
+            widgets::setting_block(
+                ui,
+                theme,
+                "Setup Wizard",
+                "Re-open the 5-step first-run setup wizard (Language, Theme, Features, Downloads, Preferences).",
+                |ui| {
+                    if ui.button("Run Setup Wizard").clicked() {
+                        launch_wizard = true;
+                    }
+                },
+            );
+            ui.separator();
             widgets::setting_block(ui, theme, &t(lang, "settings.language_title"), &t(lang, "settings.language_content"), |ui| {
                 let current_name = i18n::available_languages()
                     .into_iter()
@@ -360,6 +373,9 @@ impl App {
                 &mut s.search_history_enabled,
             );
         });
+        if launch_wizard {
+            self.open_onboarding();
+        }
         let _ = (text, muted);
         changed
     }

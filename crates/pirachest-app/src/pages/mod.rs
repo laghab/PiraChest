@@ -6,6 +6,7 @@ pub mod downloads;
 pub mod home;
 pub mod minerva;
 pub mod music;
+pub mod onboarding;
 pub mod placeholder;
 pub mod sailseek;
 pub mod settings;

@@ -20,6 +20,7 @@ use pirachest_core::theme::{self, ResolvedTheme, ThemePreset};
 use pages::downloads::DownloadsPage;
 use pages::minerva::MinervaPage;
 use pages::music::MusicPage;
+use pages::onboarding::OnboardingWizard;
 use pages::sailseek::SailseekPage;
 use pages::settings::SettingsPage;
 use std::sync::Arc;
@@ -144,6 +145,7 @@ pub struct App {
     pub(crate) music_ui: MusicPage,
     pub(crate) downloads_ui: DownloadsPage,
     pub(crate) settings_ui: SettingsPage,
+    pub(crate) onboarding: OnboardingWizard,
     pub(crate) toast: Option<Toast>,
     pub(crate) settings_dirty: bool,
     pub(crate) last_change: Instant,
@@ -194,6 +196,7 @@ impl App {
             minerva: MinervaPage::default(),
             music_ui: MusicPage::default(),
             downloads_ui: DownloadsPage::default(),
+            onboarding: OnboardingWizard::default(),
             toast: None,
             settings_dirty: false,
             last_change: Instant::now(),
@@ -210,6 +213,9 @@ impl App {
         };
         app.page = if start_allowed { start } else { Page::Home };
         app.reopen_db();
+        if !app.store.settings.onboarding_completed {
+            app.open_onboarding();
+        }
         app
     }
 
@@ -494,6 +500,7 @@ impl App {
                 }
             });
 
+        self.ui_onboarding_overlay(ctx);
         self.show_toast(ctx);
 
         // Debounced settings save.
@@ -693,6 +700,28 @@ mod tests {
         app.store.settings.theme_mode = "Auto".into();
         frame(&ctx, &mut app);
         assert!(!app.theme.get("accent").is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn onboarding_wizard_renders_all_five_steps() {
+        let (ctx, mut app, dir) = smoke_app("onboarding");
+        // Fresh app starts with onboarding open!
+        assert!(app.onboarding.active, "fresh install should open onboarding wizard");
+        for step in 0..5 {
+            app.onboarding.step = step;
+            frame(&ctx, &mut app);
+        }
+        app.onboarding.language = "de".into();
+        app.onboarding.theme_choice = "light".into();
+        app.onboarding.features[0] = true; // minerva
+        app.onboarding.features[5] = true; // music
+        app.onboarding.apply_to_settings(&mut app.store.settings, &app.paths);
+        assert!(app.store.settings.onboarding_completed);
+        assert_eq!(app.store.settings.language, "de");
+        assert_eq!(app.store.settings.theme_mode, "Light");
+        assert!(app.store.settings.minerva_enabled);
+        assert!(app.store.settings.music_enabled);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
