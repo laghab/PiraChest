@@ -337,12 +337,14 @@ impl App {
                 let selected = self.minerva.selected.as_ref().map(|r| r.id == row.id).unwrap_or(false);
                 let row_bg = if selected {
                     style::fill(&theme, "nav_selected_bg")
+                } else if index % 2 == 1 {
+                    eframe::egui::Color32::from_rgba_unmultiplied(text.r(), text.g(), text.b(), 8)
                 } else {
                     eframe::egui::Color32::TRANSPARENT
                 };
                 egui::Frame::new()
                     .fill(row_bg)
-                    .inner_margin(egui::Margin::symmetric(4, 5))
+                    .inner_margin(egui::Margin::symmetric(8, 4))
                     .corner_radius(6)
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
@@ -367,12 +369,12 @@ impl App {
                                 ui.add(egui::Label::new(RichText::new(&row.source).size(12.0).color(muted)).truncate());
                             });
                             column(ui, 130.0, |ui| {
-                                ui.add(egui::Label::new(RichText::new(&row.variant).size(12.0).color(muted)).truncate());
+                                style::pill(ui, &theme, &row.variant);
                             });
                             column(ui, 170.0, |ui| {
                                 ui.horizontal(|ui| {
                                     let enabled = row.torrent_file.is_some();
-                                    let button = if enabled {
+                                    let button = if selected && enabled {
                                         widgets::accent_button(&theme, &t(&lang, "home.download"))
                                     } else {
                                         widgets::secondary_button(&theme, &t(&lang, "home.download"))

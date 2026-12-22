@@ -308,15 +308,18 @@ impl App {
                 let mut go: Option<Page> = None;
                 let mut open_data = false;
 
-                // Top: Home, SailSeek, then enabled sources in the user's nav order.
-                if widgets::nav_item(ui, &theme, &t(&lang, "nav.home"), self.page == Page::Home, None).clicked() {
+                // Top: Home, SailSeek, divider, then enabled sources in the user's nav order.
+                if widgets::nav_item_icon(ui, &theme, "home", &t(&lang, "nav.home"), self.page == Page::Home, None).clicked() {
                     go = Some(Page::Home);
                 }
                 if self.store.settings.sailseek_enabled
-                    && widgets::nav_item(ui, &theme, &t(&lang, "nav.sailseek"), self.page == Page::Sailseek, None).clicked()
+                    && widgets::nav_item_icon(ui, &theme, "sailseek", &t(&lang, "nav.sailseek"), self.page == Page::Sailseek, None).clicked()
                 {
                     go = Some(Page::Sailseek);
                 }
+                ui.add_space(4.0);
+                ui.separator();
+                ui.add_space(4.0);
                 for key in self.store.settings.nav_order() {
                     if !self.store.settings.enabled_source(&key) {
                         continue;
@@ -326,25 +329,26 @@ impl App {
                         continue;
                     }
                     let label = t(&lang, &format!("nav.{key}"));
-                    if widgets::nav_item(ui, &theme, &label, self.page == page, None).clicked() {
+                    if widgets::nav_item_icon(ui, &theme, &key, &label, self.page == page, None).clicked() {
                         go = Some(page);
                     }
                 }
 
                 // Bottom: Downloads, Data Folder, Settings, About.
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                    if widgets::nav_item(ui, &theme, &t(&lang, "nav.about"), self.page == Page::About, None).clicked() {
+                    if widgets::nav_item_icon(ui, &theme, "about", &t(&lang, "nav.about"), self.page == Page::About, None).clicked() {
                         go = Some(Page::About);
                     }
-                    if widgets::nav_item(ui, &theme, &t(&lang, "nav.settings"), self.page == Page::Settings, None).clicked() {
+                    if widgets::nav_item_icon(ui, &theme, "settings", &t(&lang, "nav.settings"), self.page == Page::Settings, None).clicked() {
                         go = Some(Page::Settings);
                     }
-                    if widgets::nav_item(ui, &theme, &t(&lang, "nav.open_data_folder"), false, None).clicked() {
+                    if widgets::nav_item_icon(ui, &theme, "folder", &t(&lang, "nav.open_data_folder"), false, None).clicked() {
                         open_data = true;
                     }
-                    if widgets::nav_item(
+                    if widgets::nav_item_icon(
                         ui,
                         &theme,
+                        "downloads",
                         &t(&lang, "nav.downloads"),
                         self.page == Page::Downloads,
                         if active > 0 { Some(active) } else { None },
@@ -353,11 +357,13 @@ impl App {
                     {
                         go = Some(Page::Downloads);
                     }
-                    ui.add_space(6.0);
+                    ui.add_space(4.0);
+                    ui.separator();
+                    ui.add_space(4.0);
                     let stats = self.downloads.stats();
                     ui.label(
                         egui::RichText::new(format!(
-                            "{}: {} Â· {}",
+                            "{}: {} · {}",
                             t(&lang, "download.stats_active"),
                             stats.active,
                             widgets::human_speed(stats.total_speed_bps)
